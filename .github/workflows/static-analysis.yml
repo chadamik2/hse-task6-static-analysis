@@ -1,0 +1,38 @@
+name: Static analysis and tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install project dependencies and analyzers
+        run: python -m pip install -r requirements-ci.txt
+      - name: Run six checks and pytest in order
+        run: python scripts/static_analysis.py
+      - name: Upload factual report
+        if: always() && hashFiles('reports/static-analysis.md') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: static-analysis-report
+          path: reports/static-analysis.md
+          if-no-files-found: error
+          retention-days: 90
