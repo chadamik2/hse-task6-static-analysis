@@ -1,6 +1,5 @@
 import os
 import shutil
-import socket
 import time
 from pathlib import Path
 from subprocess import PIPE, STDOUT, Popen, TimeoutExpired
@@ -8,19 +7,23 @@ from uuid import uuid4
 
 import pytest
 
+from ru.hse.OperationResponse import OperationResponse
 from ru.hse.client.ApiClient import ApiClient
 from ru.hse.client.Client import Client
 
+LOCAL_SERVER_URL = "http://localhost:7000"
 
-def _wait_port(host: str, port: int, timeout_s: float = 12.0) -> None:
+
+def _wait_api(process: Popen, timeout_s: float = 12.0) -> None:
+    api = ApiClient(LOCAL_SERVER_URL)
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.3):
-                return
-        except OSError:
-            time.sleep(0.1)
-    raise RuntimeError(f"Server did not start on {host}:{port} within {timeout_s}s")
+    while process.poll() is None and time.monotonic() < deadline:
+        # The balance route is registered last. This read uses no existing account.
+        response = api.get_balance("readiness-check", 0)
+        if response.code == OperationResponse.NOT_LOGGED:
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f"Server API did not become ready at {LOCAL_SERVER_URL}")
 
 
 def _stop_server(process: Popen) -> None:
@@ -59,7 +62,7 @@ class TestServerClientSystem:
                 text=True,
             )
             try:
-                _wait_port("127.0.0.1", 7000)
+                _wait_api(process)
                 yield
             except RuntimeError as error:
                 raise RuntimeError(
@@ -69,7 +72,7 @@ class TestServerClientSystem:
                 _stop_server(process)
 
     def setup_method(self):
-        self.client = Client(os.getenv("SERVER_URL", "http://localhost:7000"), None)
+        self.client = Client(os.getenv("SERVER_URL", LOCAL_SERVER_URL), None)
 
     def test_client_register_success(self):
         # arrange
@@ -102,7 +105,7 @@ class TestServerClientSystem:
     def test_api_ping_success(self):
         if os.getenv("SERVER_URL"):
             pytest.skip("The local status endpoint is used by this test")
-        api = ApiClient("http://localhost:7000")
+        api = ApiClient(LOCAL_SERVER_URL)
         assert api.ping("localhost", retry_count=1)
 
     def test_client_deposit_and_withdraw(self):
